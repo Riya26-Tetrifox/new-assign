@@ -125,6 +125,16 @@ table tr:hover {
   background: rgba(255, 255, 255, 0.25);
   cursor: pointer;
 }
+button:disabled {
+  background-color: #ccc;
+  cursor: not-allowed;
+}
+
+.approved-cell {
+  font-weight: bold;
+  color: green;
+}
+
 
 /* ------------------------------
    ANIMATIONS

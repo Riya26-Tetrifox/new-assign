@@ -26,119 +26,137 @@
 
   <div id="tableContainer"></div>
   <button id="downloadBtn" style="display:none;">Download</button>
+<script>
+  const form = document.getElementById("uploadForm");
+  const tableContainer = document.getElementById("tableContainer");
+  const downloadBtn = document.getElementById("downloadBtn");
 
+  let latestData = [];
 
-  <script>
-    const form = document.getElementById("uploadForm");
-    const tableContainer = document.getElementById("tableContainer");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
 
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fileInput = form.querySelector("input[type=file]");
-      const file = fileInput.files[0];
-      if (!file) return alert("Please select an XML file");
+    const fileInput = form.querySelector("input[type=file]");
+    const file = fileInput.files[0];
+    if (!file) return alert("Please select an XML file");
 
-      const formData = new FormData();
-      formData.append("xmlfile", file);
+    const formData = new FormData();
+    formData.append("xmlfile", file);
 
-      try {
-        const response = await fetch("https://tetrifox-assignment-1.onrender.com/upload", {
-          method: "POST",
-          body: formData
-        });
-        const json = await response.json();
-        renderTable(json);
-      } catch (err) {
-        console.error(err);
-        alert("Error uploading XML");
+    try {
+      const response = await fetch("http://localhost:3000/upload", {
+        method: "POST",
+        body: formData
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        alert("Upload failed: " + (result.error || "Unknown error"));
+        return;
       }
+
+      latestData = result;
+      renderTable(result);
+      downloadBtn.style.display = "inline-block";
+    } catch (err) {
+      console.error(err);
+      alert("Network error while uploading XML");
     }
-);
+  });
 
+  function renderTable(data) {
+    if (!data.length) {
+      tableContainer.innerHTML = "<p>No parcels found</p>";
+      return;
+    }
 
-    function renderTable(data) {
-  if (!data.length) {
-    tableContainer.innerHTML = "<p>No parcels found</p>";
-    return;
-  }
+    let html = `
+      <table>
+        <tr>
+          <th>Parcel ID</th>
+          <th>Recipient</th>
+          <th>Weight</th>
+          <th>Value</th>
+          <th>Department</th>
+          <th>Routing</th>
+          <th>Action</th>
+          <th>Approved</th>
+        </tr>
+    `;
 
-  let html = "<table><tr><th>Parcel ID</th><th>Recipient</th><th>Weight</th><th>Value</th><th>Department</th><th>Routing</th></tr>";
-  data.forEach(parcel => {
-    const highlightClass = parcel.requiresInsurance ? "highlight" : "";
-    html += `<tr class="${highlightClass}">
+   data.forEach(parcel => {
+  const needsInsurance = parcel.value > 1000;
+
+  html += `
+    <tr>
       <td>${parcel.parcelId}</td>
       <td>${parcel.recipientName}</td>
       <td>${parcel.weight}</td>
       <td>${parcel.value}</td>
       <td>${parcel.department}</td>
       <td>${parcel.routing.join(" → ")}</td>
-    </tr>`;
-  });
-  html += "</table>";
-  tableContainer.innerHTML = html;
-}
-const downloadBtn = document.getElementById("downloadBtn");
-let latestData = []; // store last uploaded JSON
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const fileInput = form.querySelector("input[type=file]");
-  const file = fileInput.files[0];
-  if (!file) return alert("Please select an XML file");
+      <td>
+        ${
+          needsInsurance
+            ? `<button onclick="approveParcel(this)">Insurance Approval</button>`
+            : `<span style="color:green;font-weight:bold;">Not Required</span>`
+        }
+      </td>
 
-  const formData = new FormData();
-  formData.append("xmlfile", file);
+      <td class="approved-cell">
+        ${
+          needsInsurance
+            ? `<span style="color:orange;">Pending</span>`
+            : `<span style="color:green;">Not Required ✅</span>`
+        }
+      </td>
+    </tr>
+  `;
+});
 
-  try {
-    const response = await fetch("https://tetrifox-assignment-1.onrender.com/upload", {
-      method: "POST",
-      body: formData
-    });
-    const json = await response.json();
-    latestData = json; // save latest JSON
-    renderTable(json);
-    downloadBtn.style.display = "inline-block"; // show download button
-  } catch (err) {
-    console.error(err);
-    alert("Error uploading XML");
+    html += "</table>";
+    tableContainer.innerHTML = html;
   }
-});
 
-downloadBtn.addEventListener("click", () => {
-  if (!latestData.length) return;
+  function approveParcel(button) {
+    const row = button.closest("tr");
+    const approvedCell = row.querySelector(".approved-cell");
 
-  // Create a new jsPDF instance
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF();
+    approvedCell.innerText = "Insurance Approved ✅";
+    button.disabled = true;
+  }
 
-  // Prepare table columns and rows
-  const columns = ["Parcel ID", "Recipient", "Weight", "Value", "Department", "Routing"];
-  const rows = latestData.map(parcel => [
-    parcel.parcelId,
-    parcel.recipientName,
-    parcel.weight,
-    parcel.value,
-    parcel.department,
-    parcel.routing.join(" → ")
-  ]);
+  downloadBtn.addEventListener("click", () => {
+    if (!latestData.length) return;
 
-  // Add table to PDF
-  doc.autoTable({
-    head: [columns],
-    body: rows,
-    startY: 20,
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+
+    const columns = ["Parcel ID", "Recipient", "Weight", "Value", "Department", "Routing"];
+    const rows = latestData.map(parcel => [
+      parcel.parcelId,
+      parcel.recipientName,
+      parcel.weight,
+      parcel.value,
+      parcel.department,
+      parcel.routing.join(" → ")
+    ]);
+
+    doc.autoTable({
+      head: [columns],
+      body: rows,
+      startY: 20
+    });
+
+    doc.setFontSize(16);
+    doc.text("Parcel Routing Report", 14, 15);
+    doc.save("parcel_routes.pdf");
   });
-
-  // Add title
-  doc.setFontSize(16);
-  doc.text("Parcel Routing Report", 14, 15);
-
-  // Save PDF
-  doc.save("parcel_routes.pdf");
-});
+</script>
 
 
-
-  </script>
+  
 </body>
 </html>
